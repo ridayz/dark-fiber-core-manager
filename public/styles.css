@@ -1,33 +1,38 @@
-﻿/* Dark Fiber Core Manager - theme tokens (OpenRouter-inspired). */
+﻿/* Dark Fiber Core Manager - light dashboard, matched to tampilan.jpg + warna.jpg. */
 :root {
   color-scheme: light;
-  --bg: #f6f8fb;
+  --bg: #f3f4f6;
   --panel: #ffffff;
   --panel-2: #f8fafc;
-  --panel-3: #eef2f7;
-  --line: #e6ebf2;
-  --line-2: #d7dee8;
-  --tx: #0f172a;
-  --tx2: #334155;
-  --mut: #5b6b82;
-  --accent: #15803d;
+  --panel-3: #eef3f9;
+  --line: #dde3ea;
+  --line-2: #c7d2de;
+  --tx: #182230;
+  --tx2: #425466;
+  --mut: #6b7c8f;
+  --accent: #003a70;
   --accent-ink: #ffffff;
-  --accent-soft: rgba(21, 128, 61, 0.1);
-  --ok: #15803d;
-  --warn: #b45309;
-  --bad: #991b1b;
-  --info: #0369a1;
+  --accent-soft: rgba(0, 58, 112, 0.08);
+  --ok: #1a9a6a;
+  --warn: #d97706;
+  --bad: #d03030;
+  --info: #2563eb;
   --r: 12px;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --sans: "Inter", "SF Pro Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
   --shadow-sm:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 2px 6px rgba(15, 23, 42, 0.04);
+    0 1px 1px rgba(24, 34, 48, 0.02),
+    0 2px 4px rgba(24, 34, 48, 0.03),
+    0 4px 10px rgba(24, 34, 48, 0.04);
   --shadow:
-    0 1px 2px rgba(15, 23, 42, 0.08),
-    0 8px 24px rgba(15, 23, 42, 0.08);
-  --shadow-lg: 0 18px 48px rgba(15, 23, 42, 0.16);
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(15, 23, 42, 0.03);
+    0 1px 2px rgba(24, 34, 48, 0.02),
+    0 4px 8px rgba(24, 34, 48, 0.04),
+    0 12px 24px rgba(24, 34, 48, 0.06);
+  --shadow-lg:
+    0 2px 4px rgba(24, 34, 48, 0.02),
+    0 8px 16px rgba(24, 34, 48, 0.05),
+    0 24px 48px rgba(24, 34, 48, 0.08);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(24, 34, 48, 0.03);
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
@@ -93,13 +98,15 @@ ul { margin: 0; padding: 0; list-style: none; }
   padding: 0 12px;
 }
 .sidebar .brand-mark {
-  background: rgba(255,255,255,0.95);
-  color: var(--accent);
+  background: linear-gradient(180deg, #ffffff 0%, #eef4fa 100%);
+  color: #003a70;
   box-shadow:
     0 1px 2px rgba(0,0,0,0.06),
     0 4px 8px rgba(0,0,0,0.08),
-    inset 0 1px 0 rgba(255,255,255,1);
-  border: 1px solid rgba(255,255,255,0.5);
+    0 8px 16px rgba(0,58,112,0.12),
+    inset 0 1px 0 rgba(255,255,255,1),
+    inset 0 -2px 4px rgba(0,58,112,0.06);
+  border: 1px solid rgba(255,255,255,0.7);
 }
 .sidebar .brand-name, .sidebar .nav-item { color: rgba(255,255,255,0.92); }
 .sidebar .brand-sub, .sidebar .nav-label { color: rgba(255,255,255,0.66); }
