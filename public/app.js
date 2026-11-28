@@ -7,6 +7,27 @@
   const viewEl = $("#view");
   const searchEl = $("#search");
   const modalRoot = $("#modal-root");
+  const themeToggle = $("#theme-toggle");
+
+  // ---------------------------------------------------------------- theme
+  function applyTheme(theme, persist = true) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    if (persist) {
+      try { localStorage.setItem("df-theme", next); } catch {}
+    }
+    if (themeToggle) {
+      const toDark = next === "light";
+      themeToggle.setAttribute("aria-label", toDark ? "Ganti ke mode gelap" : "Ganti ke mode terang");
+      themeToggle.setAttribute("title", toDark ? "Mode gelap" : "Mode terang");
+      themeToggle.innerHTML = `<svg class="ico"><use href="#${toDark ? "i-moon" : "i-sun"}"/></svg>`;
+    }
+  }
+
+  applyTheme(document.documentElement.dataset.theme || "light", false);
+  themeToggle?.addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  });
 
   // ---------------------------------------------------------------- load UI
   // Progres nyata: persentase dari byte respons (Content-Length). Kalau tidak
