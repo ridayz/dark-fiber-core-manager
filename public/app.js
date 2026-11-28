@@ -722,6 +722,7 @@
       .then((sheetStatus) => {
         state.sheetStatus = sheetStatus;
         updateSidebar();
+        if (getRoute().name === "overview") renderView();
       })
       .catch(() => {});
   }
