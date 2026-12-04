@@ -117,6 +117,8 @@ Bisa atur ulang interval lewat environment variable:
 SHEET_POLL_SECONDS=30 ./run.sh   # cek tiap 30 detik
 ```
 
+Di produksi (Vercel + Turso) tiap statement SQL adalah satu request HTTP. Karena itu sync menulis cache per tab dengan `executemany` yang dipipeline (200 baris per request) dan membangun plant dengan satu kali baca + tiga batch tulis. Full sync 15 tab selesai ~32 detik, di bawah `maxDuration` 60 detik; sebelumnya 61+ detik dan timeout. Cron harian memanggil `/api/cron/sheet-sync`.
+
 Jika sheet berubah formatnya (misalnya tambah/mundur header kolom `Ket`), parser akan otomatis menyesuaikan. Kalau hasil parse aneh, buka halaman browser → konsol (`F12`) → cek notifikasi warning yang diturunkan server.
 
 ## Model Data
