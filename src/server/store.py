@@ -253,9 +253,38 @@ def get_conn(db_path: str | None = None):
                 return out
 
             def executemany(self, sql: str, seq):
+                """Pipeline inserts/updates into a few HTTP round trips.
+
+                The sheet cache writes hundreds of rows per sync; one request
+                per row made a cold sync exceed the serverless time limit.
+                """
+                params_list = list(seq)
+                if not params_list:
+                    return _CursorResult()
                 last = None
-                for params in seq:
-                    last = self.execute(sql, params)
+                for offset in range(0, len(params_list), 200):
+                    chunk = params_list[offset : offset + 200]
+                    reqs = []
+                    for params in chunk:
+                        stmt = {"sql": sql}
+                        p = list(params)
+                        if p:
+                            stmt["args"] = [_turso_arg(v) for v in p]
+                        reqs.append({"type": "execute", "stmt": stmt})
+                    data = self._post(reqs)
+                    results = data.get("results", [])
+                    if len(results) < len(reqs):
+                        # Pipeline returned fewer results than statements: fall
+                        # back to one round trip per row instead of guessing.
+                        for params in chunk:
+                            last = self.execute(sql, params)
+                        continue
+                    for res in results:
+                        if res.get("type") == "error":
+                            err = res.get("error", {})
+                            raise RuntimeError(err.get("message") or str(err))
+                        r = res.get("response", {}).get("result", {})
+                        last = _CursorResult(lastrowid=r.get("last_insert_rowid"))
                 return last or _CursorResult()
 
             def executescript(self, sql: str):
