@@ -516,22 +516,6 @@ def _short(text: str, limit: int = 64) -> str:
     return re.sub(r"\s+", " ", (text or "").strip())[:limit]
 
 
-def _plant_code(conn, gid: str, panel: str) -> str:
-    """Stable, human-readable cable code for a sheet panel."""
-    base = _short(panel) or "OTB"
-    existing = conn.execute("SELECT gid FROM cables WHERE code = ?", (base,)).fetchone()
-    if not existing or existing["gid"] == gid:
-        return base
-    # Same panel name in another tab: suffix the station name.
-    name = dict(TABS).get(gid, gid)
-    candidate = f"{base} [{name}]"
-    suffix = 2
-    while conn.execute("SELECT gid FROM cables WHERE code = ?", (candidate,)).fetchone():
-        candidate = f"{base} [{name} {suffix}]"
-        suffix += 1
-    return candidate
-
-
 def sync_plants(conn, synced_at: str) -> int:
     """Rebuild ``cable_plants`` and the plant rows in ``cables`` from the
     sheet entries cache. The ``cables`` rows are the upload-ready inventory
@@ -540,18 +524,62 @@ def sync_plants(conn, synced_at: str) -> int:
 
     Returns how many plant rows were touched (inserted or updated).
     """
+    # Imported here: store imports this module at load time.
+    from store import fetch_many
+
+    # One batched read, then batched writes: on Turso every statement is an
+    # HTTP round trip and per-plant queries made the sync hit the time limit.
+    entry_rows, cable_rows, alloc_rows = fetch_many(
+        conn,
+        [
+            ("SELECT gid, section, panel, port, destination, note FROM sheet_entries", ()),
+            ("SELECT id, gid, panel_code, core_count, code FROM cables", ()),
+            (
+                """SELECT cable_id, MAX(core_no) AS m FROM allocations
+                   WHERE released_at IS NULL GROUP BY cable_id""",
+                (),
+            ),
+        ],
+    )
+
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for row in conn.execute(
-        "SELECT gid, section, panel, port, destination, note FROM sheet_entries"
-    ).fetchall():
+    for row in entry_rows:
         if not row["panel"]:
             continue  # skip rows without a panel name
         key = (row["gid"], row["panel"])
         groups[key].append(dict(row))
 
+    cable_rows = list(cable_rows)
+    existing_map = {
+        (row["gid"], row["panel_code"]): row
+        for row in cable_rows
+        if row["gid"] is not None and row["panel_code"] is not None
+    }
+    max_alloc = {row["cable_id"]: row["m"] for row in alloc_rows}
+    used_codes = {row["code"] for row in cable_rows}
+
+    def plant_code(gid: str, panel: str) -> str:
+        """Stable, human-readable cable code for a sheet panel."""
+        base = _short(panel) or "OTB"
+        if base not in used_codes:
+            used_codes.add(base)
+            return base
+        # Same panel name in another tab: suffix the station name.
+        name = names.get(gid, gid)
+        candidate = f"{base} [{name}]"
+        suffix = 2
+        while candidate in used_codes:
+            candidate = f"{base} [{name} {suffix}]"
+            suffix += 1
+        used_codes.add(candidate)
+        return candidate
+
     names = dict(TABS)
-    touched = 0
     now = synced_at
+    plant_params = []
+    update_params = []
+    insert_params = []
+
     for (gid, panel), entries in groups.items():
         panel = panel.strip()
         size = _extract_size(panel) or _extract_size(" ".join(e["note"] or "" for e in entries))
@@ -564,49 +592,35 @@ def sync_plants(conn, synced_at: str) -> int:
         # with store._sheet_stats so Ringkasan 361 == sheet_total 361.
         total_ports = len([e for e in entries if (e["port"] or "").strip()])
         tab_name = names.get(gid, gid)
-        conn.execute(
-            """INSERT INTO cable_plants
-               (gid, panel_code, core_count, route, notes, section, total_ports, synced_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(gid, panel_code) DO UPDATE SET
-                 core_count       = excluded.core_count,
-                 route            = COALESCE(excluded.route, cable_plants.route),
-                 notes            = COALESCE(excluded.notes, cable_plants.notes),
-                 section          = excluded.section,
-                 total_ports      = excluded.total_ports,
-                 synced_at        = excluded.synced_at""",
-            (gid, panel, size or 0, route, notes, first["section"], total_ports, now),
+        plant_params.append(
+            (gid, panel, size or 0, route, notes, first["section"], total_ports, now)
         )
 
-        existing = conn.execute(
-            "SELECT id, core_count FROM cables WHERE gid = ? AND panel_code = ?",
-            (gid, panel),
-        ).fetchone()
+        existing = existing_map.get((gid, panel))
         if existing:
             core_count = existing["core_count"] or size or 0
             if size and not existing["core_count"]:
                 core_count = size
-            max_alloc = conn.execute(
-                "SELECT MAX(core_no) AS m FROM allocations WHERE cable_id = ? AND released_at IS NULL",
-                (existing["id"],),
-            ).fetchone()["m"]
-            if max_alloc and core_count < max_alloc:
-                core_count = max_alloc  # never shrink below an active allocation
-            conn.execute(
-                """UPDATE cables SET
-                     name = ?, route = ?, core_count = ?, notes = ?,
-                     section = ?, total_ports = ?, tab_name = ?, synced_at = ?, status = 'active'
-                   WHERE id = ?""",
-                (panel, route, core_count, notes, first["section"], total_ports, tab_name, now, existing["id"]),
+            highest = max_alloc.get(existing["id"])
+            if highest and core_count < highest:
+                core_count = highest  # never shrink below an active allocation
+            update_params.append(
+                (
+                    panel,
+                    route,
+                    core_count,
+                    notes,
+                    first["section"],
+                    total_ports,
+                    tab_name,
+                    now,
+                    existing["id"],
+                )
             )
         else:
-            conn.execute(
-                """INSERT INTO cables
-                   (code, name, route, core_count, status, notes, gid, panel_code,
-                    section, total_ports, tab_name, synced_at)
-                   VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)""",
+            insert_params.append(
                 (
-                    _plant_code(conn, gid, panel),
+                    plant_code(gid, panel),
                     panel,
                     route,
                     size or 0,
@@ -617,11 +631,38 @@ def sync_plants(conn, synced_at: str) -> int:
                     total_ports,
                     tab_name,
                     now,
-                ),
+                )
             )
-        touched += 1
+
+    conn.executemany(
+        """INSERT INTO cable_plants
+           (gid, panel_code, core_count, route, notes, section, total_ports, synced_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(gid, panel_code) DO UPDATE SET
+             core_count       = excluded.core_count,
+             route            = COALESCE(excluded.route, cable_plants.route),
+             notes            = COALESCE(excluded.notes, cable_plants.notes),
+             section          = excluded.section,
+             total_ports      = excluded.total_ports,
+             synced_at        = excluded.synced_at""",
+        plant_params,
+    )
+    conn.executemany(
+        """UPDATE cables SET
+             name = ?, route = ?, core_count = ?, notes = ?,
+             section = ?, total_ports = ?, tab_name = ?, synced_at = ?, status = 'active'
+           WHERE id = ?""",
+        update_params,
+    )
+    conn.executemany(
+        """INSERT INTO cables
+           (code, name, route, core_count, status, notes, gid, panel_code,
+            section, total_ports, tab_name, synced_at)
+           VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)""",
+        insert_params,
+    )
     conn.commit()
-    return touched
+    return len(groups)
 
 
 def background_loop() -> None:
