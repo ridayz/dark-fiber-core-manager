@@ -30,6 +30,17 @@ GENERIC = [
     ["2", "PT Jaya", "0047700794", "OTB 24 port 1"],
 ]
 
+# A header in the right lane sits in the middle of the left table. The left
+# table must keep going, and neither lane may absorb the other's notes.
+LANES = [
+    ["OTB 96.1", "", "", "", "OTB 24.1", "", ""],
+    ["No. Port", "Tujuan", "Ket", "", "No. Port", "Tujuan", "Ket"],
+    ["Port 1-2", "A", "note-a", "", "Port 5-6", "B", "note-b"],
+    ["Port 3-4", "C", "note-c", "", "", "", ""],
+    ["", "", "", "", "No. Port", "Tujuan", "Ket"],
+    ["Port 7-8", "D", "note-d", "", "Port 1-2", "E", "note-e"],
+]
+
 GOOD_CSV = "No. Port,Tujuan,Ket\nPort 1-2,SW1,trunk\nPort 3-4,SW2,backup\n"
 
 
@@ -64,6 +75,19 @@ class ParserCase(unittest.TestCase):
         self.assertEqual(result[0]["destination"], "PT Kiriu")
         self.assertIn("0030120497", result[0]["note"])
         self.assertIn("core", result[0]["fields"])
+
+    def test_other_lane_header_does_not_cut_table(self):
+        result = sheets.parse_tab(LANES)
+        self.assertEqual(len(result), 5)
+
+        left = [row for row in result if row["col_no"] == 1]
+        self.assertEqual([row["port"] for row in left], ["Port 1-2", "Port 3-4", "Port 7-8"])
+        self.assertTrue(all(row["panel"] == "OTB 96.1" for row in left))
+        self.assertEqual(left[2]["note"], "note-d")
+
+        right = [row for row in result if row["col_no"] == 5]
+        self.assertEqual([row["port"] for row in right], ["Port 5-6", "Port 1-2"])
+        self.assertEqual([row["note"] for row in right], ["note-b", "note-e"])
 
 
 class SyncCase(unittest.TestCase):
