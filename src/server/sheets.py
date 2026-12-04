@@ -40,6 +40,9 @@ SPREADSHEET_ID = os.environ.get(
 )
 POLL_SECONDS = max(15, int(os.environ.get("SHEET_POLL_SECONDS", "60")))
 
+# Bump when parse_tab changes so a compatible sheet still re-parses its cache.
+PARSER_VERSION = "2"
+
 EXPORT_URL = "https://docs.google.com/spreadsheets/d/{sid}/export?format=csv&gid={gid}"
 SHEET_URL = "https://docs.google.com/spreadsheets/d/{sid}/edit"
 
@@ -106,31 +109,56 @@ def _is_header_row(row: list[str]) -> bool:
     return any(label in {"tujuan", "ket", "keterangan", "user", "core"} for label in labels)
 
 
-def _is_title_row(row: list[str]) -> bool:
-    nonempty = [c.strip() for c in row if c.strip()]
-    if len(nonempty) > 2:
+def _row_is_header(row: list[str], start: int, end: int) -> bool:
+    """True when this slice of a row is the header of one panel/table."""
+    labels = [_norm(cell) for cell in row[start:end]]
+    hits = sum(1 for label in labels if label in HEADER_LABELS)
+    if hits < 2:
         return False
-    text = " ".join(nonempty)
-    if not text:
-        return False
-    if TITLE_RE.search(text):
-        return True
-    # A lone rack/section marker also ends the previous block.
-    return len(nonempty) == 1 and bool(SECTION_RE.search(text))
+    return any(
+        label in {"tujuan", "ket", "keterangan", "user", "core"} for label in labels
+    )
 
 
-def _block_starts(row: list[str]) -> list[int]:
-    starts = [i for i, cell in enumerate(row) if _norm(cell) in START_LABELS]
-    if starts:
-        return starts
-    first = next((i for i, cell in enumerate(row) if cell.strip()), 0)
-    return [first]
+def _lane_starts(rows: list[list[str]]) -> list[int]:
+    """Column starts shared by every panel in the tab (JK2 has four lanes)."""
+    starts: set[int] = set()
+    for row in rows:
+        if not _is_header_row(row):
+            continue
+        starts.update(i for i, cell in enumerate(row) if _norm(cell) in START_LABELS)
+    return sorted(starts)
 
 
-def _find_title(rows: list[list[str]], header_row: int, start: int) -> str | None:
+def _lane_end(starts: list[int], start: int, width: int) -> int:
+    return next((value for value in starts if value > start), width)
+
+
+def _row_is_title(
+    rows: list[list[str]], index: int, start: int, end: int
+) -> str | None:
+    """Return the title text when this row starts a new panel in this lane."""
+    cells = [cell.strip() for cell in rows[index][start:end] if cell.strip()]
+    if not cells or len(cells) > 2:
+        return None
+    text = " ".join(cells)
+    if not TITLE_RE.search(text):
+        return None
+    # A title only ends a block when a header follows it in the same lane.
+    for nxt in range(index + 1, min(index + 4, len(rows))):
+        if not any(cell.strip() for cell in rows[nxt][start:end]):
+            continue
+        return text if _row_is_header(rows[nxt], start, end) else None
+    return None
+
+
+def _find_title(
+    rows: list[list[str]], header_row: int, start: int, end: int
+) -> str | None:
     for row_no in range(header_row - 1, max(-1, header_row - 7), -1):
         row = rows[row_no]
-        for col in range(min(start + 1, len(row)) - 1, max(-1, start - 3), -1):
+        upper = min(start + 2, end - 1, len(row) - 1)
+        for col in range(upper, start - 1, -1):
             if col < 0 or col >= len(row):
                 continue
             text = row[col].strip()
@@ -166,35 +194,42 @@ def parse_tab(rows: list[list[str]]) -> list[dict]:
     if not rows:
         return []
     width = max((len(r) for r in rows), default=0)
+    starts = _lane_starts(rows)
+    if not starts:
+        return []
     entries: list[dict] = []
 
-    for header_row, row in enumerate(rows):
-        if not _is_header_row(row):
+    # Panels are laid out side by side, so parse every column lane on its own.
+    # A header row in another lane must not end this lane's table, and one
+    # panel's notes must not spill into the next panel's columns.
+    for start in starts:
+        end = _lane_end(starts, start, width)
+        if end <= start:
             continue
 
-        starts = _block_starts(row)
-        last_header_col = max(
-            (i for i, cell in enumerate(row) if cell.strip()), default=len(starts) - 1
-        )
-
-        for index, start in enumerate(starts):
-            end = starts[index + 1] if index + 1 < len(starts) else max(width, last_header_col + 1)
-            if end <= start:
+        row_index = 0
+        while row_index < len(rows):
+            header_row = rows[row_index]
+            if not _row_is_header(header_row, start, end):
+                row_index += 1
                 continue
 
             labels = [
-                _norm(row[c]) if c < len(row) and _norm(row[c]) in HEADER_LABELS else f"kolom{c - start + 1}"
+                _norm(header_row[c])
+                if c < len(header_row) and _norm(header_row[c]) in HEADER_LABELS
+                else f"kolom{c - start + 1}"
                 for c in range(start, end)
             ]
-            panel = _find_title(rows, header_row, start)
-            section = _find_section(rows, header_row, start)
+            panel = _find_title(rows, row_index, start, end)
+            section = _find_section(rows, row_index, start)
             blank_run = 0
+            next_index = row_index + 1
 
-            for data_row in range(header_row + 1, len(rows)):
-                next_row = rows[data_row]
-                if _is_header_row(next_row):
+            while next_index < len(rows):
+                next_row = rows[next_index]
+                if _row_is_header(next_row, start, end):
                     break
-                if _is_title_row(next_row):
+                if _row_is_title(rows, next_index, start, end):
                     break
 
                 values = [
@@ -205,6 +240,7 @@ def parse_tab(rows: list[list[str]]) -> list[dict]:
                     blank_run += 1
                     if blank_run >= 3:
                         break
+                    next_index += 1
                     continue
                 blank_run = 0
 
@@ -218,21 +254,22 @@ def parse_tab(rows: list[list[str]]) -> list[dict]:
                 note_parts = [v for v in values[2:] if v]
                 note = " · ".join(note_parts)
 
-                if not port and not destination and not note:
-                    continue
+                if port or destination or note:
+                    entries.append(
+                        {
+                            "row_no": next_index + 1,
+                            "col_no": start + 1,
+                            "section": section,
+                            "panel": panel,
+                            "port": port,
+                            "destination": destination,
+                            "note": note,
+                            "fields": fields,
+                        }
+                    )
+                next_index += 1
 
-                entries.append(
-                    {
-                        "row_no": data_row + 1,
-                        "col_no": start + 1,
-                        "section": section,
-                        "panel": panel,
-                        "port": port,
-                        "destination": destination,
-                        "note": note,
-                        "fields": fields,
-                    }
-                )
+            row_index = next_index
 
     return entries
 
@@ -288,7 +325,9 @@ def sync(conn, force: bool = False) -> dict:
                 if gid in failures:
                     raise RuntimeError(failures[gid])
                 text = fetched[gid]
-                digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                digest = hashlib.sha256(
+                    (PARSER_VERSION + "\n" + text).encode("utf-8")
+                ).hexdigest()
                 previous = conn.execute(
                     "SELECT content_hash, entry_count FROM sheet_tabs WHERE gid = ?", (gid,)
                 ).fetchone()

@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | `review` |
 | **Created** | 2026-11-09 |
-| **Last touched** | 2026-11-25 |
+| **Last touched** | 2026-12-04 |
 
 ## Purpose
 
@@ -30,7 +30,8 @@ Dashboard ini adalah versi baru dari `backbone-core-dashboard`. Versi lama tidak
 - Manajemen lease: perpanjang tanggal berakhir, ubah keperluan/catatan, lepas core kembali ke tersedia. Belum ada lease palsu yang menempel ke perangkat real.
 - Status lease dihitung otomatis: aktif, segera berakhir (≤30 hari), kedaluwarsa, reservasi, dilepas.
 - Tambah/edit kabel manual (kelipatan 12 core) selain plant dari sheet.
-- **Sinkronisasi Google Sheets** — tiap tab sheet menjadi gedung/rak; parser menangkap blok OTB (`No. Port | Tujuan | Ket`) secara side-by-side. Sync otomatis tiap 60 detik atau tekan "Sync sekarang". Read-only.
+- **Sinkronisasi Google Sheets** - tiap tab sheet menjadi gedung/rak; parser menangkap blok OTB (`No. Port | Tujuan | Ket`) secara side-by-side. Sync otomatis tiap 60 detik atau tekan "Sync sekarang". Read-only.
+- **Parser per kolom/lane (2026-12-04)** - panel yang ditulis bersebelahan sekarang dibaca per lane, jadi header atau judul di lane lain tidak lagi memotong tabel. Hasil JK-2 naik dari 103 menjadi 267 baris port (0 selisih dengan sheet), dan total semua tab 638 baris. Cache lama otomatis di-parse ulang lewat `PARSER_VERSION`.
 - **Search global lintas gedung** — kolom search di topbar (tekan `/` untuk fokus) mencari kabel + semua port OTB dari Google Sheet via `/api/sheet/search`. Ketik `alibaba`, `OTB 96.1`, atau `Port 11-12` dari halaman mana pun, dropdown tampilkan hasil Port→Tujuan, klik langsung lompat ke detail kabel atau tab Peta OTB. Search tabel OTB per tab tetap ada di halaman Peta OTB.
 - Pencarian cepat di tabel OTB.
 - Tanpa login, tanpa build step, tanpa CDN. Bisa dipakai offline.
