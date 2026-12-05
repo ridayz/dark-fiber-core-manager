@@ -753,6 +753,14 @@
     return { name: name || "overview", id: id || null, sub: sub || null };
   }
 
+  function updateSyncButtons() {
+    const b = document.getElementById("sheet-sync-btn");
+    if (!b) return;
+    b.disabled = !!state.sheetSyncing;
+    const label = b.querySelector(".btn-label");
+    if (label) label.textContent = state.sheetSyncing ? "Menyinkronkan..." : "Sync sheet";
+  }
+
   function updateChrome(route) {
     const titles = {
       overview: ["Dashboard", "Site, OTB, dan utilisasi core backbone"],
@@ -817,6 +825,7 @@
     $("#page-title").textContent = title;
     $("#page-sub").textContent = sub;
     $("#primary-slot").innerHTML = primary;
+    updateSyncButtons();
     $("#search-wrap").classList.toggle("hidden", !search);
     if (search) {
       searchEl.placeholder = route.name === "otb"
@@ -1946,6 +1955,7 @@
         state.sheetSyncing = true;
         updateChrome(getRoute());
         renderView();
+        updateSyncButtons();
         try {
           const result = await api("/sheet/sync", { method: "POST", bust: true });
           state.sheetLoadedGid = "";
@@ -1966,6 +1976,7 @@
           state.sheetSyncing = false;
           updateChrome(getRoute());
           renderView();
+          updateSyncButtons();
           toast(err.message, "bad");
         }
         break;
